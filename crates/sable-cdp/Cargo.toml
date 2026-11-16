@@ -1,0 +1,30 @@
+[package]
+name = "sable-cdp"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+dashmap = "6.2.1"
+futures-util = "0.3.34"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["raw_value"] }
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "net"] }
+tokio-tungstenite = "0.30.0"
+tracing = "0.1.44"
+
+[build-dependencies]
+sable-cdp-gen = { version = "0.1.0", path = "../sable-cdp-gen" }
+
+[dev-dependencies]
+criterion = { version = "0.7.0", features = ["async_tokio"] }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[[bench]]
+name = "roundtrip"
+harness = false
