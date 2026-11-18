@@ -1,43 +1,74 @@
 # Sable
 
-A Rust browser runtime that makes AI agents cheaper, faster and more accurate on the web. See [PLAN.md](PLAN.md) for the full architecture and roadmap.
+A Rust browser runtime that makes AI agents cheaper, faster and more accurate on the web. See [PLAN.md](PLAN.md) for the architecture and roadmap.
 
-**Status: week 1 — typed CDP client.**
+Instead of sending screenshots or raw DOM to the model, Sable compiles the page into a short text outline with **stable element IDs**. It sends **deltas** between steps and runs **batched action programs** locally, with no model round trip between operations.
 
-## What's here
+```text
+@page "Orders" http://localhost:3100/ops/orders | view 0-713 of 1180
+main
+  h1 Orders
+  [f3k2a search "Search orders"] [bq81z "Search"] [f8a1c select "Status" ="All" opts:All|Pending|Paid|…]
+  table "Orders"
+    Order | Date | Customer | Total | Status
+    [a7c2x "#1042"] | 2026-11-27 | Ada Li | $84.10 | Paid
+  … 12 lines below (9 controls)
+```
 
-| Crate | What it does |
+## Components
+
+| Path | What it is |
 |---|---|
-| [`sable-cdp-gen`](crates/sable-cdp-gen) | Generates typed Rust bindings from Chrome's own protocol description: structs, enums that tolerate unknown values, `Command`/`Event` traits, and cycle-aware boxing. Compiles all 59 domains; Sable builds 20 by default. |
-| [`sable-cdp`](crates/sable-cdp) | Async CDP client: one WebSocket with many flattened sessions, a lock-free table of pending replies, per-session event routing, and responses decoded once (borrowed `RawValue` envelope → typed result). Browser launcher, isolated per-page browser contexts, navigate / evaluate / screenshot, and pipelined page capture (DOMSnapshot ‖ AX tree ‖ layout metrics). |
+| [`crates/sable-cdp-gen`](crates/sable-cdp-gen) | Generates typed Rust for Chrome's whole DevTools protocol (59 domains) from Chrome's own protocol description |
+| [`crates/sable-cdp`](crates/sable-cdp) | Async CDP client: one WebSocket with multiplexed sessions, isolated page contexts, all page data fetched in one parallel capture |
+| [`crates/sable-observe`](crates/sable-observe) | **Observation compiler**: DOM + accessibility tree → compact outline. Stable IDs, viewport scoping, modal focus, occlusion detection, password masking, deltas |
+| [`crates/sable-act`](crates/sable-act) | **Action engine**: runs `click/fill/select/check/press/wait_for/…` programs. Checks each target is visible and uncovered before acting, waits for network and DOM to go quiet instead of sleeping, re-finds elements that re-render, and requires confirmation for destructive actions |
+| [`crates/sable-server`](crates/sable-server) | HTTP API (axum) over a warm browser |
+| [`proving-grounds`](proving-grounds) | Next.js test site: OpsDesk (admin) + ShopLite (store), 40 tasks with state checkers, chaos modes (`latency`, `popups`, `layout`, `redesign`) |
+| [`agent`](agent) | Python agent loop (official `anthropic` SDK), a screenshot-only baseline using Claude's computer toolset, and the `sable-bench` harness |
 
 ## Run it
 
 ```bash
-cargo test                                             # unit + real-Chrome integration tests
-cargo run --release -p sable-cdp --example probe       # capture cost on 10 real sites
-cargo bench -p sable-cdp                               # latency micro-benchmarks
-scripts/update-protocol.sh                             # re-dump protocol.json from your Chrome
+cargo build --release
+(cd proving-grounds && npm install && npm run build && npm start)       # :3100
+./target/release/sable-server --port 7400                               # :7400
+(cd agent && python3 -m venv .venv && .venv/bin/pip install -e ".[dev]")
 ```
 
-Uses `$SABLE_CHROME`, or finds Chrome / Chromium / chrome-headless-shell on its own.
+```bash
+cargo test                                                    # Rust (real headless Chrome)
+(cd proving-grounds && npm test)                              # every task checker
+(cd agent && .venv/bin/pytest)                                # agent loop with a scripted stand-in model
+cargo run --release -p sable-observe --example measure        # outline size vs HTML / accessibility JSON / screenshot
+cargo run --release -p sable-act --example scripted           # solve 6 tasks through the real UI, no model
+```
 
-## First measurements
+Benchmark (costs real API money: set `ANTHROPIC_API_KEY`, and keep `--budget` low):
 
-Chrome 158, headless, Apple Silicon laptop, release build. These are single runs, so treat them as rough.
+```bash
+cd agent
+.venv/bin/sable-bench run --arm sable  --tasks all --out results/sable.jsonl  --budget 5
+.venv/bin/sable-bench run --arm vision --tasks all --out results/vision.jsonl --budget 5
+.venv/bin/sable-bench report results/*.jsonl --failures
+```
 
-| Benchmark (criterion) | Median |
+## Measured so far
+
+Apple Silicon laptop, Chrome 158 headless, release build. Token counts are estimates (text ≈ chars/4; images ⌈w/28⌉·⌈h/28⌉).
+
+**Observation size on 10 real sites** (median ratio vs Sable's viewport outline):
+
+| | vs Sable outline |
 |---|---|
-| `Browser.getVersion` round trip | 49.6 µs |
-| `Runtime.evaluate("1+1")` round trip | 82.8 µs |
-| Capture of a 1,000-item page, pipelined | 86.2 ms |
-| Capture of a 1,000-item page, sequential | 91.0 ms |
-| New isolated page (context + target + attach + enable) | 89.4 ms |
+| Raw HTML | **78×** larger |
+| Raw accessibility-tree JSON | **206×** larger |
+| A screenshot | **1.6×** larger |
 
-Probe on real sites (median over 10): pipelined capture 23.5 ms vs 32.1 ms sequential (1.37×).
+Compiling a page takes 0.1–7.4 ms. One Wikipedia article: 2.2M tokens of accessibility JSON compiles to a 1.3k-token viewport outline.
 
-The raw payload is the problem Sable exists to solve. A single Wikipedia article snapshot is **11.8 MB** of JSON (20.6k DOM nodes, 24k accessibility nodes). Week 2's observation compiler turns that into a compact page outline with stable IDs.
+**Scripted runs through the real UI, no model** (`examples/scripted.rs`): 6/6 tasks pass the app's own checker, 1.2–2.4 s each, including the popup and redesign chaos variants.
 
-## Next (week 2)
+**Browser layer:** ~50 µs per CDP round trip, ~83 µs per JS evaluate.
 
-Observation compiler: join DOMSnapshot and AX tree, prune invisible and occluded nodes, assign stable IDs, render a token-efficient Page IR, and add golden tests.
+**Not measured yet:** model-in-the-loop success rate, cost and latency against the screenshot baseline. That needs an API key and a spending budget.

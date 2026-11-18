@@ -1,0 +1,15 @@
+---
+source: crates/sable-observe/tests/golden.rs
+expression: "snapshot_of(\"table.html\").await"
+---
+@page "Orders"
+main
+  h1 Orders
+  [f____ search "Search orders"]
+  table "Orders"
+    # | Customer | Total | Status
+    1042 | Ada Li | $84.10 | Pending | [b____ "View"]
+    1043 | Bo Chen | $12.00 | Paid | [b____ "View"]
+    1044 | Cy Diaz | $230.55 | Refunded | [b____ "View"]
+  - Page 1 of 3
+  - [a____ "Next page"]

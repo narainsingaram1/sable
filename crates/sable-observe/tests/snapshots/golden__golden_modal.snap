@@ -1,0 +1,9 @@
+---
+source: crates/sable-observe/tests/golden.rs
+expression: "snapshot_of(\"modal.html\").await"
+---
+@page "Modal"
+@modal open: page behind it is inert
+dialog "Confirm delete"
+  This cannot be undone.
+  [b____ "Cancel"] [b____ "Delete"]

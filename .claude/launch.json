@@ -1,0 +1,25 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "proving-grounds",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "proving-grounds",
+        "start"
+      ],
+      "port": 3100
+    },
+    {
+      "name": "sable-server",
+      "runtimeExecutable": "./target/release/sable-server",
+      "runtimeArgs": [
+        "--port",
+        "7400"
+      ],
+      "port": 7400,
+      "url": "http://127.0.0.1:7400"
+    }
+  ]
+}

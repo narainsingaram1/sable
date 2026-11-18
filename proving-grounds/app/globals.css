@@ -1,0 +1,54 @@
+:root {
+  --bg: #f6f7f9; --panel: #fff; --ink: #1b1f24; --muted: #5b6573; --line: #dde1e6;
+  --accent: #2f5bea; --accent-ink: #fff; --danger: #c62828; --ok: #1b7f3a; --radius: 8px;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px; color: var(--ink);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); }
+a { color: var(--accent); }
+h1 { font-size: 1.5rem; margin: 0 0 16px; }
+h2 { font-size: 1.15rem; margin: 0 0 12px; }
+button, .button { font: inherit; padding: 7px 14px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel); cursor: pointer; color: var(--ink); text-decoration: none; display: inline-block; }
+button.primary, .button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+input, select, textarea { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
+label { display: inline-flex; gap: 6px; align-items: center; }
+table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font-size: .85rem; color: var(--muted); font-weight: 600; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.stack { display: grid; gap: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.muted { color: var(--muted); }
+.error { color: var(--danger); margin: 8px 0; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .8rem; background: #eef1f5; }
+.badge.Pending { background: #fff4d6; } .badge.Paid { background: #e3f0ff; } .badge.Shipped { background: #e2f6e9; }
+.badge.Refunded { background: #f3e8ff; } .badge.Cancelled { background: #fde7e7; }
+.toast { position: fixed; bottom: 20px; right: 20px; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: var(--radius); z-index: 50; }
+.backdrop { position: fixed; inset: 0; background: rgba(15, 20, 30, .45); z-index: 40; }
+.modal { position: fixed; z-index: 41; top: 12vh; left: 50%; transform: translateX(-50%); width: min(460px, 92vw); background: var(--panel); border-radius: 12px; padding: 20px; display: grid; gap: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+.cookie-banner { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; background: #20242b; color: #fff; padding: 14px 20px; display: flex; gap: 12px; align-items: center; }
+.cookie-banner p { margin: 0 auto 0 0; }
+/* OpsDesk */
+.ops { display: grid; grid-template-columns: 210px 1fr; min-height: 100vh; }
+.ops aside { background: #1d2430; color: #cfd6e2; padding: 18px 12px; }
+.ops aside .brand { color: #fff; font-weight: 700; font-size: 1.1rem; margin: 0 8px 18px; display: block; text-decoration: none; }
+.ops nav .links { display: flex; flex-direction: column; gap: 2px; }
+.ops nav a { color: #cfd6e2; text-decoration: none; padding: 8px 10px; border-radius: 6px; display: block; }
+.ops nav a[aria-current="page"] { background: #2f3a4d; color: #fff; }
+.ops main { padding: 24px 32px; display: grid; gap: 16px; align-content: start; }
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.kpi .value { font-size: 1.6rem; font-weight: 700; }
+.menu { position: absolute; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 4px; display: grid; z-index: 20; box-shadow: 0 8px 24px rgba(0,0,0,.15); }
+.menu button { border: 0; text-align: left; }
+/* ShopLite */
+.shop header { background: #fff; border-bottom: 1px solid var(--line); padding: 12px 28px; display: flex; gap: 18px; align-items: center; }
+.shop header .brand { font-weight: 800; font-size: 1.2rem; color: var(--ink); text-decoration: none; margin-right: auto; }
+.shop main { padding: 24px 28px; max-width: 1100px; margin: 0 auto; display: grid; gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 6px; cursor: pointer; }
+.card:hover { border-color: var(--accent); }
+.card h2 { font-size: 1rem; margin: 0; }
+.price { font-weight: 700; }
+.steps { display: flex; gap: 8px; } .steps span[aria-current="step"] { font-weight: 700; color: var(--accent); }

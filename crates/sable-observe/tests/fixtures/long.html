@@ -1,0 +1,5 @@
+<!doctype html><html><head><title>Long list</title></head><body><main><h1>Inbox</h1><ul id=list></ul></main>
+<script>
+const ul=document.getElementById('list');
+for(let i=0;i<200;i++){const li=document.createElement('li');li.innerHTML='Message '+i+' <a href="#m'+i+'">Open</a>';li.style.height='40px';ul.appendChild(li);}
+</script></body></html>

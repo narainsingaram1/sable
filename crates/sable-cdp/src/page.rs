@@ -21,6 +21,8 @@ pub const SNAPSHOT_STYLES: &[&str] = &[
     "opacity",
     "cursor",
     "pointer-events",
+    "position",
+    "background-color",
 ];
 
 const LOAD_TIMEOUT: Duration = Duration::from_secs(30);
@@ -197,9 +199,40 @@ impl Page {
 
         let d0 = Instant::now();
         let dom: dom_snapshot::CaptureSnapshotReturns = serde_json::from_str(dom_raw.get())?;
-        let ax: accessibility::GetFullAXTreeReturns = serde_json::from_str(ax_raw.get())?;
+        let mut ax: accessibility::GetFullAXTreeReturns = serde_json::from_str(ax_raw.get())?;
         let layout: page::GetLayoutMetricsReturns = serde_json::from_str(lay_raw.get())?;
-        let decode = d0.elapsed();
+        let mut decode = d0.elapsed();
+
+        // `getFullAXTree` only covers the main frame. Same-process child
+        // frames appear as extra snapshot documents; fetch their trees too.
+        let mut bytes = bytes;
+        if dom.documents.len() > 1 {
+            let frame_ids: Vec<String> = dom.documents[1..]
+                .iter()
+                .filter_map(|d| dom.strings.get(d.frame_id as usize).cloned())
+                .filter(|f| !f.is_empty())
+                .collect();
+            let reqs: Vec<_> = frame_ids
+                .into_iter()
+                .map(|f| accessibility::GetFullAXTreeParams {
+                    frame_id: Some(f),
+                    ..Default::default()
+                })
+                .collect();
+            let results =
+                futures_util::future::join_all(reqs.iter().map(|r| self.session.execute_raw(r)))
+                    .await;
+            let d1 = Instant::now();
+            for raw in results.into_iter().flatten() {
+                bytes += raw.get().len();
+                if let Ok(extra) =
+                    serde_json::from_str::<accessibility::GetFullAXTreeReturns>(raw.get())
+                {
+                    ax.nodes.extend(extra.nodes);
+                }
+            }
+            decode += d1.elapsed();
+        }
 
         Ok(PageCapture {
             dom,

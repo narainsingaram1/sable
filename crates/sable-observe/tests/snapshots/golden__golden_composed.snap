@@ -1,0 +1,14 @@
+---
+source: crates/sable-observe/tests/golden.rs
+expression: "snapshot_of(\"composed.html\").await"
+---
+@page "Composed"
+h1 Widgets
+[b____ "Shadow button"] [f____ textbox "Shadow input"]
+h2 Inner frame
+[b____ "Frame button"]
+[c____ "Clickable card with detail"]
+[a____ "Inner link wins"] and text
+[b____ "Close"] [a____ "Settings"]
+[o____ tab "Overview" selected] [o____ tab "Activity"]
+[b____ "More options" collapsed]

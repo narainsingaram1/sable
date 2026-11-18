@@ -1,0 +1,8 @@
+---
+source: crates/sable-observe/tests/golden.rs
+expression: "snapshot_of(\"hidden.html\").await"
+---
+@page "Hidden"
+[b____ "Visible"]
+Shown inside hidden
+Screen reader text

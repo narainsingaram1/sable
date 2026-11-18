@@ -1,0 +1,20 @@
+<!doctype html><html><head><title>Sign up</title></head><body>
+<header><nav aria-label="Primary"><a href="/">Home</a> <a href="/pricing" aria-current="page">Pricing</a></nav></header>
+<main>
+  <h1>Create your account</h1>
+  <form aria-label="Sign up">
+    <label for=email>Email</label> <input id=email type=email required value="ada@example.com">
+    <label for=pw>Password</label> <input id=pw type=password value="hunter2">
+    <label for=plan>Plan</label>
+    <select id=plan><option>Free</option><option selected>Pro</option><option>Team</option></select>
+    <fieldset><legend>Notifications</legend>
+      <label><input type=checkbox checked> Product updates</label>
+      <label><input type=checkbox> Newsletter</label>
+    </fieldset>
+    <label for=bio>Bio</label><textarea id=bio placeholder="Tell us about you"></textarea>
+    <button type=submit>Create account</button> <button type=button disabled>Import</button>
+  </form>
+  <p>By signing up you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
+</main>
+<footer>© 2026 Example</footer>
+</body></html>

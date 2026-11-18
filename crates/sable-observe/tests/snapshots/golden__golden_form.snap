@@ -1,0 +1,17 @@
+---
+source: crates/sable-observe/tests/golden.rs
+expression: "snapshot_of(\"form.html\").await"
+---
+@page "Sign up"
+header
+  nav "Primary"
+    [a____ "Home"] [a____ "Pricing" current]
+main
+  h1 Create your account
+  form "Sign up"
+    [f____ textbox "Email" ="ada@example.com" required] [f____ textbox "Password" ="••••"] [f____ select "Plan" ="Pro" opts:Free|Pro|Team]
+    group "Notifications"
+      [f____ checkbox "Product updates" checked] [f____ checkbox "Newsletter"]
+    [f____ textbox "Bio"] [b____ "Create account"] [b____ "Import" disabled]
+  By signing up you agree to our [a____ "Terms"] and [a____ "Privacy Policy"].
+footer © 2026 Example
