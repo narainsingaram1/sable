@@ -10,7 +10,7 @@
 
 targetScope = 'resourceGroup'
 
-@description('Short lowercase prefix for resource names.')
+@description('Short prefix for resource names: lowercase letters and digits only.')
 @minLength(3)
 @maxLength(10)
 param prefix string = 'sable'
@@ -53,7 +53,7 @@ module registry 'modules/registry.bicep' = if (empty(existingRegistryServer)) {
   params: { name: '${prefix}${suffix}', location: location, tags: tags }
 }
 
-var registryServer = empty(existingRegistryServer) ? registry.outputs.loginServer : existingRegistryServer
+var registryServer = empty(existingRegistryServer) ? (registry.?outputs.loginServer ?? '') : existingRegistryServer
 
 module identity 'modules/identity.bicep' = {
   name: 'identity'
@@ -79,7 +79,7 @@ module vault 'modules/keyvault.bicep' = {
 
 module acrPull 'modules/acr-pull.bicep' = if (empty(existingRegistryServer)) {
   name: 'acr-pull'
-  params: { registryName: registry.outputs.name, principalId: identity.outputs.principalId }
+  params: { registryName: registry.?outputs.name ?? '', principalId: identity.outputs.principalId }
 }
 
 module apps 'modules/containerapps.bicep' = if (deployApps) {
@@ -112,9 +112,9 @@ module aks 'modules/aks.bicep' = if (deployAks) {
   }
 }
 
-output provingGroundsUrl string = deployApps ? apps.outputs.provingGroundsUrl : ''
-output sableInternalUrl string = deployApps ? apps.outputs.sableInternalUrl : ''
-output benchJobName string = deployApps ? apps.outputs.benchJobName : ''
+output provingGroundsUrl string = apps.?outputs.provingGroundsUrl ?? ''
+output sableInternalUrl string = apps.?outputs.sableInternalUrl ?? ''
+output benchJobName string = apps.?outputs.benchJobName ?? ''
 output registryServer string = registryServer
 output keyVaultName string = vault.outputs.name
-output aksName string = deployAks ? aks.outputs.name : ''
+output aksName string = aks.?outputs.name ?? ''

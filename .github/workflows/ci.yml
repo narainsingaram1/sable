@@ -18,7 +18,7 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.92
         with: { components: "clippy, rustfmt" }
       - uses: Swatinem/rust-cache@v2
@@ -31,8 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: proving-grounds } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm, cache-dependency-path: proving-grounds/package-lock.json }
       - run: npm ci
       - run: npm run typecheck
@@ -44,12 +44,12 @@ jobs:
     needs: [rust, proving-grounds]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.92
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm, cache-dependency-path: proving-grounds/package-lock.json }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with: { python-version: "3.13" }
       - run: cargo build --release -p sable-server -p sable-act --examples --bins
       - run: cd proving-grounds && npm ci && npm run build
@@ -68,7 +68,7 @@ jobs:
   infra:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: az bicep build --file infra/main.bicep --stdout > /dev/null
 
   docker:
@@ -77,5 +77,5 @@ jobs:
       matrix:
         image: [sable-server, proving-grounds, agent]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: docker build -f deploy/docker/${{ matrix.image }}.Dockerfile -t ${{ matrix.image }}:ci .

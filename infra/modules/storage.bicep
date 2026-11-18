@@ -1,5 +1,7 @@
 // Results (JSONL from benchmark runs, mounted into the bench job) and
 // skills (blob container), with old results moved to cool storage.
+@minLength(3)
+@description('Lowercase letters and digits only; truncated to 24.')
 param name string
 param location string
 param tags object
@@ -8,7 +10,7 @@ param principalId string
 var blobContributor = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
 
 resource sa 'Microsoft.Storage/storageAccounts@2023-05-01' = {
-  name: take(replace(name, '-', ''), 24)
+  name: take(name, 24)
   location: location
   tags: tags
   kind: 'StorageV2'
