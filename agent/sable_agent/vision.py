@@ -17,6 +17,33 @@ from .prompts import DONE_TOOL, VISION_SYSTEM
 TOOLSET = {"type": "computer_toolset_20260801", "configs": {"zoom": {"enabled": False}}}
 TOOLS = [TOOLSET, DONE_TOOL]
 
+_XY = {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "[x, y] in screenshot pixels"}
+
+
+def _fn(name: str, description: str, props: dict, required: list[str]) -> dict:
+    return {"name": name, "description": description, "input_schema": {"type": "object", "properties": props, "required": required}}
+
+
+#: The same actions as plain function tools, for providers without Claude's
+#: computer toolset (e.g. OpenRouter models). Names match toolset members so
+#: one executor serves both.
+FUNCTION_TOOLS = [
+    _fn("screenshot", "Capture the current screen.", {}, []),
+    _fn("left_click", "Click at a point.", {"coordinate": _XY}, ["coordinate"]),
+    _fn("double_click", "Double-click at a point.", {"coordinate": _XY}, ["coordinate"]),
+    _fn("mouse_move", "Move the pointer.", {"coordinate": _XY}, ["coordinate"]),
+    _fn("type", "Type text at the current focus.", {"text": {"type": "string"}}, ["text"]),
+    _fn("key", "Press a key or combo, e.g. Return, Tab, ctrl+a.", {"text": {"type": "string"}, "repeat": {"type": "integer"}}, ["text"]),
+    _fn(
+        "scroll",
+        "Scroll the page.",
+        {"scroll_direction": {"type": "string", "enum": ["up", "down", "left", "right"]}, "scroll_amount": {"type": "integer"}, "coordinate": _XY},
+        ["scroll_direction"],
+    ),
+    _fn("wait", "Wait some seconds.", {"duration": {"type": "number"}}, ["duration"]),
+    DONE_TOOL,
+]
+
 # xdotool-style key names the model uses → Sable chords.
 KEYS = {
     "return": "Enter", "enter": "Enter", "kp_enter": "Enter", "tab": "Tab", "escape": "Escape", "esc": "Escape",
@@ -45,9 +72,19 @@ def _image(png_b64: str) -> list[dict]:
 
 
 class VisionAgent:
-    def __init__(self, llm: LLM, sable: SableClient, model: str = "claude-opus-5-5", effort: str = "low", max_steps: int = 40, max_cost: float = 2.0):
+    def __init__(
+        self,
+        llm: LLM,
+        sable: SableClient,
+        model: str = "claude-opus-5-5",
+        effort: str = "low",
+        max_steps: int = 40,
+        max_cost: float = 2.0,
+        tools: list | None = None,
+    ):
         self.llm, self.sable, self.model, self.effort = llm, sable, model, effort
         self.max_steps, self.max_cost = max_steps, max_cost
+        self.tools = tools or TOOLS
 
     def run(self, sid: str, instruction: str, first_observation: str = "") -> RunResult:
         res = RunResult()
@@ -58,7 +95,7 @@ class VisionAgent:
         try:
             while res.steps < self.max_steps and res.usage.cost < self.max_cost:
                 t = time.perf_counter()
-                resp = self.llm.create(**request(self.model, self.effort, VISION_SYSTEM, TOOLS, messages))
+                resp = self.llm.create(**request(self.model, self.effort, VISION_SYSTEM, self.tools, messages))
                 res.llm_s += time.perf_counter() - t
                 res.steps += 1
                 res.usage.add(self.model, resp.usage)

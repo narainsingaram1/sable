@@ -1,0 +1,27 @@
+# Local stack: `docker compose up -d sable proving-grounds`
+# Benchmark:   `docker compose run --rm bench run --provider openrouter --model <id>:free --tasks all`
+services:
+  sable:
+    build: { context: ., dockerfile: deploy/docker/sable-server.Dockerfile }
+    ports: ["7400:7400"]
+    shm_size: 1gb # Chromium uses /dev/shm for rendering
+    restart: unless-stopped
+
+  proving-grounds:
+    build: { context: ., dockerfile: deploy/docker/proving-grounds.Dockerfile }
+    ports: ["3100:3100"]
+    restart: unless-stopped
+
+  bench:
+    build: { context: ., dockerfile: deploy/docker/agent.Dockerfile }
+    profiles: ["bench"]
+    depends_on: [sable, proving-grounds]
+    environment:
+      - ANTHROPIC_API_KEY
+      - OPENROUTER_API_KEY
+      # The browser (in `sable`) must reach the test site by the same URL
+      # the harness uses, so both use compose service names.
+      - PG_URL=http://proving-grounds:3100
+      - SABLE_URL=http://sable:7400
+      - BENCH_OUT=/results/run.jsonl
+    volumes: ["./agent/results:/results"]

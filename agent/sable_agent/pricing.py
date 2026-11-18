@@ -37,13 +37,21 @@ class Usage:
     calls: int = 0
     cost: float = 0.0
     by_model: dict[str, int] = field(default_factory=dict)
+    #: Calls to models with no known price (cost counted as $0).
+    unpriced_calls: int = 0
 
     def add(self, model: str, u: object) -> None:
         inp = getattr(u, "input_tokens", 0) or 0
         out = getattr(u, "output_tokens", 0) or 0
         cr = getattr(u, "cache_read_input_tokens", 0) or 0
         cw = getattr(u, "cache_creation_input_tokens", 0) or 0
-        p = PRICES.get(model, PRICES["claude-opus-5-5"])
+        p = PRICES.get(model)
+        if p is None:
+            # OpenRouter ":free" models really cost $0; anything else unknown
+            # is counted as $0 but flagged so reports don't overclaim.
+            p = Price(0.0, 0.0, 0.0)
+            if not model.endswith(":free"):
+                self.unpriced_calls += 1
         self.input += inp
         self.output += out
         self.cache_read += cr

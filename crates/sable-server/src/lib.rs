@@ -4,7 +4,8 @@
 //! POST   /v1/sessions                       → {session_id}
 //! POST   /v1/sessions/{id}/navigate {url}   → Observation (full)
 //! GET    /v1/sessions/{id}/observe?mode=auto|full|page
-//! POST   /v1/sessions/{id}/act {ops:[…]}    → {report, observation}
+//! POST   /v1/sessions/{id}/act {ops:[…]}    → {report, observation, targets}
+//! GET    /v1/sessions/{id}/controls         → {url, controls:[{id,class,role,name,context,states}]}
 //! POST   /v1/sessions/{id}/look {id}        → {png_base64}        (crop of one control)
 //! GET    /v1/sessions/{id}/screenshot       → {png_base64,width,height}
 //! POST   /v1/sessions/{id}/raw {type:…}     → {ok}               (coordinate input, for baselines)
@@ -218,6 +219,34 @@ struct ActResp {
     report: ActReport,
     summary: String,
     observation: Observation,
+    /// What each id in the program referred to when it ran (for skills).
+    targets: HashMap<String, Target>,
+}
+
+/// A position-independent description of a control, used to find it again.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Target {
+    pub class: String,
+    pub role: String,
+    pub name: String,
+    pub context: String,
+}
+
+fn target_of(c: &sable_observe::Control) -> Target {
+    Target {
+        class: c.class.prefix().to_string(),
+        role: c.role.clone(),
+        name: c.name.clone(),
+        context: c.context.clone(),
+    }
+}
+
+#[derive(Serialize)]
+struct ControlOut {
+    id: String,
+    #[serde(flatten)]
+    target: Target,
+    states: Vec<String>,
 }
 
 async fn act(
@@ -227,12 +256,25 @@ async fn act(
 ) -> ApiResult<ActResp> {
     let s = session(&st, &id).await?;
     let mut s = s.lock().await;
+    // Describe the targets against the observation the program was written for.
+    if s.actor.ir().is_none() {
+        s.actor.observe().await?;
+    }
+    let targets: HashMap<String, Target> = {
+        let ir = s.actor.ir().expect("observed");
+        prog.ops
+            .iter()
+            .filter_map(|op| op.target())
+            .filter_map(|t| ir.target(t).map(|c| (t.to_string(), target_of(c))))
+            .collect()
+    };
     let report = s.actor.run(&prog).await;
     let observation = observe_into(&mut s, Mode::Auto).await?;
     Ok(Json(ActResp {
         summary: report.summary(),
         report,
         observation,
+        targets,
     }))
 }
 
@@ -340,6 +382,26 @@ async fn raw(
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
+/// Every control on the page (fresh observation), as structured data.
+async fn controls(
+    State(st): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> ApiResult<serde_json::Value> {
+    let s = session(&st, &id).await?;
+    let mut s = s.lock().await;
+    let ir = s.actor.observe().await?;
+    let list: Vec<ControlOut> = ir
+        .controls
+        .iter()
+        .map(|c| ControlOut {
+            id: c.id.clone(),
+            target: target_of(c),
+            states: c.states.clone(),
+        })
+        .collect();
+    Ok(Json(serde_json::json!({ "url": ir.url, "controls": list })))
+}
+
 async fn health(State(st): State<Arc<AppState>>) -> Json<serde_json::Value> {
     Json(serde_json::json!({ "ok": true, "sessions": st.sessions.read().await.len() }))
 }
@@ -352,6 +414,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/v1/sessions/{id}/navigate", post(navigate))
         .route("/v1/sessions/{id}/observe", get(observe))
         .route("/v1/sessions/{id}/act", post(act))
+        .route("/v1/sessions/{id}/controls", get(controls))
         .route("/v1/sessions/{id}/look", post(look))
         .route("/v1/sessions/{id}/screenshot", get(screenshot))
         .route("/v1/sessions/{id}/raw", post(raw))

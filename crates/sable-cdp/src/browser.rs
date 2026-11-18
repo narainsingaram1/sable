@@ -57,7 +57,13 @@ impl Default for LaunchOptions {
             executable: None,
             headless: true,
             window: (1280, 800),
-            extra_args: Vec::new(),
+            // Extra flags from the environment, e.g. `--no-sandbox` in
+            // containers / CI where Chrome's sandbox can't start.
+            extra_args: std::env::var("SABLE_CHROME_ARGS")
+                .unwrap_or_default()
+                .split_whitespace()
+                .map(str::to_string)
+                .collect(),
             launch_timeout: Duration::from_secs(20),
         }
     }

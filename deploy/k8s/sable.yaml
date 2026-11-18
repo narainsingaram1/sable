@@ -1,0 +1,54 @@
+# Browser fleet on AKS (infra: deployAks=true). Apply with:
+#   kubectl apply -f deploy/k8s/sable.yaml   (after replacing REGISTRY / TAG)
+apiVersion: v1
+kind: Namespace
+metadata: { name: sable }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: sable-server, namespace: sable }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: sable-server } }
+  template:
+    metadata: { labels: { app: sable-server } }
+    spec:
+      nodeSelector: { workload: browsers }
+      tolerations: [{ key: workload, operator: Equal, value: browsers, effect: NoSchedule }]
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: sable-server
+          image: REGISTRY/sable-server:TAG
+          ports: [{ containerPort: 7400 }]
+          resources:
+            requests: { cpu: "1500m", memory: 3Gi }
+            limits: { cpu: "2", memory: 4Gi }
+          readinessProbe: { httpGet: { path: /healthz, port: 7400 }, periodSeconds: 10 }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: shm, mountPath: /dev/shm }]
+      volumes:
+        - name: shm # Chromium renders through /dev/shm
+          emptyDir: { medium: Memory, sizeLimit: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: sable-server, namespace: sable }
+spec:
+  selector: { app: sable-server }
+  ports: [{ port: 7400, targetPort: 7400 }]
+  sessionAffinity: ClientIP # a session's browser lives in one pod
+---
+# KEDA scales browser pods on CPU; the cluster autoscaler then adds or
+# removes nodes in the `browsers` pool (0..N).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: { name: sable-server, namespace: sable }
+spec:
+  scaleTargetRef: { name: sable-server }
+  minReplicaCount: 1
+  maxReplicaCount: 20
+  cooldownPeriod: 300
+  triggers:
+    - type: cpu
+      metricType: Utilization
+      metadata: { value: "60" }

@@ -1,0 +1,49 @@
+name: Deploy to Azure
+
+# Manual. Needs repository secrets AZURE_CLIENT_ID, AZURE_TENANT_ID,
+# AZURE_SUBSCRIPTION_ID (an Entra app with a federated credential for this
+# repo — no stored passwords) and variables AZURE_RG, AZURE_LOCATION.
+# Optional secret OPENROUTER_API_KEY / ANTHROPIC_API_KEY go to Key Vault.
+on:
+  workflow_dispatch:
+    inputs:
+      deployAks:
+        description: Also create the AKS browser fleet
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Base resources (registry, identity, vault, storage)
+        id: base
+        run: |
+          az group create -n "${{ vars.AZURE_RG }}" -l "${{ vars.AZURE_LOCATION }}" -o none
+          reg=$(az deployment group create -g "${{ vars.AZURE_RG }}" -f infra/main.bicep \
+            -p deployApps=false -p deployAks=${{ inputs.deployAks }} \
+            --query properties.outputs.registryServer.value -o tsv)
+          echo "registry=$reg" >> "$GITHUB_OUTPUT"
+      - name: Build images in ACR
+        run: |
+          reg="${{ steps.base.outputs.registry }}"; name="${reg%%.*}"
+          for img in sable-server proving-grounds agent; do
+            tag="$img"; [ "$img" = agent ] && tag=sable-agent
+            az acr build -r "$name" -t "$tag:${{ github.sha }}" -f "deploy/docker/$img.Dockerfile" . --no-logs
+          done
+      - name: Deploy apps
+        run: |
+          az deployment group create -g "${{ vars.AZURE_RG }}" -f infra/main.bicep \
+            -p imageTag=${{ github.sha }} -p deployAks=${{ inputs.deployAks }} \
+            -p openRouterApiKey="${{ secrets.OPENROUTER_API_KEY }}" -p anthropicApiKey="${{ secrets.ANTHROPIC_API_KEY }}" \
+            --query properties.outputs -o json

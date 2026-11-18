@@ -28,6 +28,10 @@ class RunResult:
     browser_s: float = 0.0
     obs_tokens: list[int] = field(default_factory=list)
     transcript: list[dict] = field(default_factory=list)
+    #: Executed act programs ({ops, targets, completed}), for skill learning.
+    programs: list[dict] = field(default_factory=list)
+    #: "none" | "replayed" | "replay_failed"
+    skill: str = "none"
 
     def metrics(self) -> dict:
         u = self.usage
@@ -47,10 +51,12 @@ class RunResult:
             "cache_hit_rate": round(u.cache_hit_rate, 4),
             "cost_usd": round(u.cost, 6),
             "models": u.by_model,
+            "unpriced_calls": u.unpriced_calls,
             "wall_s": round(self.wall_s, 3),
             "llm_s": round(self.llm_s, 3),
             "browser_s": round(self.browser_s, 3),
             "obs_tokens_mean": round(sum(self.obs_tokens) / len(self.obs_tokens), 1) if self.obs_tokens else 0,
+            "skill": self.skill,
         }
 
 
@@ -89,13 +95,14 @@ class SableAgent:
         self.max_steps, self.max_cost = max_steps, max_cost
         self.escalate_to, self.escalate_after = escalate_to, escalate_after
 
-    def run(self, sid: str, instruction: str, first_observation: str) -> RunResult:
-        res = RunResult()
-        t_start = time.perf_counter()
+    def run(self, sid: str, instruction: str, first_observation: str, note: str | None = None, res: RunResult | None = None) -> RunResult:
+        res = res or RunResult()
+        t_start = time.perf_counter() - res.wall_s
         model = self.model
         consecutive_failures = 0
+        preface = f"\n\n{note}" if note else ""
         messages: list[dict] = [
-            {"role": "user", "content": f"Task: {instruction}\n\nCurrent page:\n{first_observation}"}
+            {"role": "user", "content": f"Task: {instruction}{preface}\n\nCurrent page:\n{first_observation}"}
         ]
         res.obs_tokens.append(len(first_observation) // 4)
         try:
@@ -158,6 +165,7 @@ class SableAgent:
             if not isinstance(ops, list) or not ops:
                 return "error: ops must be a non-empty list", True
             r = self.sable.act(sid, ops)
+            res.programs.append({"ops": ops, "targets": r.get("targets", {}), "completed": r["report"]["completed"]})
             res.ops += r["report"]["completed"]
             failed = r["report"]["failure"] is not None
             res.failed_programs += failed

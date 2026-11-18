@@ -66,6 +66,16 @@ async fn session_lifecycle() {
     assert_eq!(s, 200, "{r}");
     assert_eq!(r["report"]["completed"], 1, "{r}");
     assert_eq!(r["observation"]["kind"], "delta", "{r}");
+    assert_eq!(r["targets"][id]["name"], "Increment", "{r}");
+    let (s, c) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/sessions/{sid}/controls"),
+        None,
+    )
+    .await;
+    assert_eq!(s, 200);
+    assert_eq!(c["controls"][0]["role"], "button", "{c}");
     let d = r["observation"]["text"].as_str().unwrap();
     assert!(d.contains("+ Count: 1") && d.contains("- Count: 0"), "{d}");
 

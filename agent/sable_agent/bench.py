@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import sys
 import threading
@@ -25,7 +26,18 @@ import httpx
 from .agent import SableAgent
 from .client import SableClient
 from .llm import LLM, AnthropicLLM
-from .vision import VisionAgent
+from .skills import SkillStore, run_with_skills
+from .vision import FUNCTION_TOOLS, VisionAgent
+
+DEFAULT_MODEL = {"anthropic": "claude-opus-5-5"}
+
+
+def make_llm(args: argparse.Namespace) -> LLM:
+    if args.provider == "openrouter":
+        from .openrouter import OpenRouterLLM
+
+        return OpenRouterLLM(rpm=args.rpm)
+    return AnthropicLLM()
 
 
 def fetch_tasks(pg: str) -> list[dict]:
@@ -43,15 +55,26 @@ def run_one(task: dict, args: argparse.Namespace, llm: LLM, repeat: int) -> dict
     try:
         obs = sable.navigate(sid, f"{args.pg}/pg/reset?task={task['id']}&run={run_id}")
         if args.arm == "vision":
-            agent = VisionAgent(llm, sable, model=args.model, effort=args.effort, max_steps=args.max_steps, max_cost=args.max_cost)
+            tools = FUNCTION_TOOLS if args.provider == "openrouter" else None
+            agent = VisionAgent(llm, sable, model=args.model, effort=args.effort, max_steps=args.max_steps, max_cost=args.max_cost, tools=tools)
         else:
             agent = SableAgent(llm, sable, model=args.model, effort=args.effort, max_steps=args.max_steps, max_cost=args.max_cost, escalate_to=args.escalate_to)
-        res = agent.run(sid, task["instruction"], obs["text"])
+        store = SkillStore(args.skills) if args.skills and args.arm == "sable" else None
+        if store:
+            res = run_with_skills(agent, sable, sid, task["instruction"], obs["text"], store)
+        else:
+            res = agent.run(sid, task["instruction"], obs["text"])
         g = grade(args.pg, task["id"], run_id, res.answer)
+        if store:
+            if res.skill == "replayed":
+                store.record(task["instruction"], bool(g.get("pass")))
+            if g.get("pass") and res.skill != "replayed":
+                store.learn(task["instruction"], res.programs, task["id"])
     finally:
         sable.close(sid)
     rec = {
         "arm": args.arm,
+        "provider": args.provider,
         "model": args.model,
         "effort": args.effort,
         "task": task["id"],
@@ -76,31 +99,44 @@ def cmd_run(args: argparse.Namespace) -> None:
         tasks = [t for t in tasks if t["id"] in want or t["app"] in want]
     if not tasks:
         sys.exit("no matching tasks")
-    llm: LLM = AnthropicLLM()
+    if not args.model:
+        args.model = DEFAULT_MODEL.get(args.provider)
+        if not args.model:
+            sys.exit("--model is required with --provider openrouter (see `sable-bench models`)")
+    llm = make_llm(args)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     lock = threading.Lock()
     jobs = [(t, r) for r in range(args.repeats) for t in tasks]
-    print(f"{len(jobs)} runs ({len(tasks)} tasks × {args.repeats}) arm={args.arm} model={args.model} effort={args.effort}")
+    # With skills, finish each repeat before the next so later repeats can
+    # reuse what earlier ones learned.
+    waves = [[j for j in jobs if j[1] == r] for r in range(args.repeats)] if args.skills else [jobs]
+    print(f"{len(jobs)} runs ({len(tasks)} tasks × {args.repeats}) arm={args.arm} provider={args.provider} model={args.model}")
     spent = 0.0
+    stop = False
     with ThreadPoolExecutor(max_workers=args.parallel) as pool, out.open("a") as f:
-        futs = {pool.submit(run_one, t, args, llm, r): (t, r) for t, r in jobs}
-        for fut in as_completed(futs):
-            t, r = futs[fut]
-            try:
-                rec = fut.result()
-            except Exception as e:  # infrastructure failure, not a model failure
-                rec = {"arm": args.arm, "model": args.model, "task": t["id"], "repeat": r, "pass": False, "error": f"harness: {e}", "cost_usd": 0.0}
-            with lock:
-                spent += rec.get("cost_usd", 0.0)
-                f.write(json.dumps(rec) + "\n")
-                f.flush()
-            mark = "PASS" if rec["pass"] else "FAIL"
-            print(f"{mark} {rec['task']:<30} ${rec.get('cost_usd', 0):.4f} {rec.get('wall_s', 0):6.1f}s calls={rec.get('llm_calls', '-')} {rec.get('error') or ''}", flush=True)
-            if spent > args.budget:
-                print(f"budget ${args.budget} reached; stopping", flush=True)
-                pool.shutdown(cancel_futures=True)
+        for wave in waves:
+            if stop:
                 break
+            futs = {pool.submit(run_one, t, args, llm, r): (t, r) for t, r in wave}
+            for fut in as_completed(futs):
+                t, r = futs[fut]
+                try:
+                    rec = fut.result()
+                except Exception as e:  # infrastructure failure, not a model failure
+                    rec = {"arm": args.arm, "model": args.model, "task": t["id"], "repeat": r, "pass": False, "error": f"harness: {e}", "cost_usd": 0.0}
+                with lock:
+                    spent += rec.get("cost_usd", 0.0)
+                    f.write(json.dumps(rec) + "\n")
+                    f.flush()
+                mark = "PASS" if rec["pass"] else "FAIL"
+                skill = f" skill={rec['skill']}" if rec.get("skill", "none") != "none" else ""
+                print(f"{mark} {rec['task']:<30} ${rec.get('cost_usd', 0):.4f} {rec.get('wall_s', 0):6.1f}s calls={rec.get('llm_calls', '-')}{skill} {rec.get('error') or ''}", flush=True)
+                if spent > args.budget:
+                    print(f"budget ${args.budget} reached; stopping", flush=True)
+                    pool.shutdown(cancel_futures=True)
+                    stop = True
+                    break
     print(f"spent ${spent:.4f}; results in {out}")
 
 
@@ -114,9 +150,10 @@ def pct(xs: list[float], q: float) -> float:
 def summarize(records: list[dict]) -> list[dict]:
     groups: dict[tuple, list[dict]] = {}
     for r in records:
-        groups.setdefault((r["arm"], r.get("model"), r.get("effort")), []).append(r)
+        arm = r["arm"] + ("+skill" if r.get("skill") == "replayed" else "")
+        groups.setdefault((arm, r.get("model"), r.get("effort")), []).append(r)
     rows = []
-    for (arm, model, effort), rs in sorted(groups.items()):
+    for (arm, model, effort), rs in sorted(groups.items(), key=lambda kv: tuple(str(x) for x in kv[0])):
         ok = [r for r in rs if r["pass"]]
         cost = sum(r.get("cost_usd", 0) for r in rs)
         mean = lambda k: statistics.fmean([r.get(k) or 0 for r in rs])  # noqa: E731
@@ -159,12 +196,23 @@ def cmd_report(args: argparse.Namespace) -> None:
             print(f"- {r['arm']} {r['task']}: {r.get('error') or r.get('check_detail')}")
 
 
+def cmd_models(args: argparse.Namespace) -> None:
+    from .openrouter import list_models
+
+    ms = list_models(free_only=not args.paid, tools=True, vision=args.vision)
+    for m in ms:
+        print(f"{m['id']:<60} ctx={m['context'] or '?':<8} {'vision' if m['vision'] else ''}")
+    print(f"\n{len(ms)} models ({'any price' if args.paid else 'free'}, tool calling{', image input' if args.vision else ''})")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="sable-bench")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--arm", choices=["sable", "vision"], default="sable")
-    r.add_argument("--model", default="claude-opus-5-5")
+    r.add_argument("--provider", choices=["anthropic", "openrouter"], default="anthropic")
+    r.add_argument("--model", default=None, help="default: claude-opus-5-5 for anthropic; required for openrouter")
+    r.add_argument("--rpm", type=float, default=15, help="client-side requests/minute cap (openrouter)")
     r.add_argument("--effort", default="low", choices=["low", "medium", "high", "xhigh", "max"])
     r.add_argument("--escalate-to", default=None, help="stronger model to switch to after repeated failures")
     r.add_argument("--tasks", default="all", help="'all', an app (ops/shop), or comma-separated task ids")
@@ -173,15 +221,20 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--max-steps", type=int, default=30)
     r.add_argument("--max-cost", type=float, default=1.0, help="per-task USD cap")
     r.add_argument("--budget", type=float, default=10.0, help="whole-run USD cap")
-    r.add_argument("--pg", default="http://localhost:3100")
-    r.add_argument("--sable", default="http://127.0.0.1:7400")
-    r.add_argument("--out", default="results/run.jsonl")
+    r.add_argument("--pg", default=os.environ.get("PG_URL", "http://localhost:3100"))
+    r.add_argument("--sable", default=os.environ.get("SABLE_URL", "http://127.0.0.1:7400"))
+    r.add_argument("--out", default=os.environ.get("BENCH_OUT", "results/run.jsonl"))
     r.add_argument("--transcripts", action="store_true")
+    r.add_argument("--skills", default=None, help="directory to learn/replay skills (sable arm)")
     r.set_defaults(fn=cmd_run)
     rep = sub.add_parser("report")
     rep.add_argument("files", nargs="+")
     rep.add_argument("--failures", action="store_true")
     rep.set_defaults(fn=cmd_report)
+    m = sub.add_parser("models", help="list OpenRouter models that support tool calling")
+    m.add_argument("--vision", action="store_true", help="only models that accept images (needed for --arm vision)")
+    m.add_argument("--paid", action="store_true", help="include paid models")
+    m.set_defaults(fn=cmd_models)
     args = p.parse_args(argv)
     args.fn(args)
 

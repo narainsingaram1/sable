@@ -1,0 +1,6 @@
+target
+**/node_modules
+**/.next
+agent/.venv
+agent/results
+.git
